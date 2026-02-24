@@ -1,22 +1,19 @@
 #!/usr/bin/env bash
-# tinker builds etc using custom goproxy
+#spellchecker: ignore modcache goproxy
+# tinker builds etcd using custom goproxy
 
 set -eu
 
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-RED='\033[0;31m'
-NC='\033[0m' # No Color
+WORKDIR="/var/tmp/etcd-tinker"
 
-info() {
-    echo -e "${GREEN}[tinker]${NC} $1"
-}
-warn() {
-    echo -e "${YELLOW}[tinker]${NC} $1"
-}
-error() {
-    echo -e "${RED}[tinker]${NC} $1" >&2
-}
+###
+
+GREEN='\033[0;32m'; YELLOW='\033[0;33m'; RED='\033[0;31m'; NC='\033[0m'
+tinker::info() { echo -e "${GREEN}[tinker]${NC} $1"; }
+tinker::warn() { echo -e "${YELLOW}[tinker]${NC} $1"; }
+tinker::error() { echo -e "${RED}[tinker]${NC} $1" >&2; }
+
+###
 
 DEPENDENCIES=(
     golang.org/x/time@v0.0.0-20210220033141-f8bda1e9f3ba
@@ -177,7 +174,6 @@ declare -A UPSTREAM_SUBDIRS=(
 
 # **SIMPLIFIED** function to convert version to checkout tag
 # This does not work in every case
-
 function tinker::version_to_checkout_tag() {
     local dep=$1
     local module=$(echo "$dep" | cut -d'@' -f1)
@@ -195,9 +191,6 @@ function tinker::version_to_checkout_tag() {
     fi
     echo "$out"
 }
-
-# use /var/tmp/etcd-tinker as a working directory
-WORKDIR="/var/tmp/etcd-tinker"
 
 function tinker::setup_modcache() {
     # for each dep clone it to the workdir/clones and checkout the right tag
@@ -240,7 +233,7 @@ function tinker::setup_modcache() {
             rm -rf "$tmp_dir"
         fi
 
-        # for each sutree with a go.mod file, remove it
+        # for each subtree with a go.mod file, remove it
         non_root_go_mod_files=$(find "$clone_dir" -name "go.mod" ! -path "$clone_dir/go.mod")
         for go_mod_file in $non_root_go_mod_files; do
             local subtree_dir=$(dirname "$go_mod_file")
@@ -303,7 +296,7 @@ function tinker::setup_modcache() {
     done
 }
 
-GOPROXY_ADDRESS=""
+_MUT_GOPROXY_ADDRESS=""
 
 function tinker::find_free_port() {
     local port=8000
@@ -329,7 +322,7 @@ function tinker::launch_goproxy_server() {
     )
     (
         cd "$WORKDIR/proxy_modcache" || exit 1
-        nohup env "${goproxy_env[@]}" goproxy server --address "$GOPROXY_ADDRESS" > "$logfile" 2>&1 &
+        nohup env "${goproxy_env[@]}" goproxy server --address "$_MUT_GOPROXY_ADDRESS" > "$logfile" 2>&1 &
         local goproxy_pid=$!
         echo "$goproxy_pid" > "$pidfile"
         sleep 1 # give it a moment to start
@@ -358,17 +351,17 @@ function tinker::compile_etcd() {
     local compile_gocache="$WORKDIR/compile_gocache"
     GOCACHE="$compile_gocache" go clean -cache
 
-    info "using proxy at $GOPROXY_ADDRESS"
+    info "using proxy at $_MUT_GOPROXY_ADDRESS"
 
     local compile_env=(
-        GOSUMDB="https://$GOPROXY_ADDRESS/sumdb"
+        GOSUMDB="https://$_MUT_GOPROXY_ADDRESS/sumdb"
         # GONOSUMDB="*"
-        GOPROXY="http://$GOPROXY_ADDRESS"
+        GOPROXY="http://$_MUT_GOPROXY_ADDRESS"
         # GOPROXY=""
         GOMODCACHE="$compile_modcache"
         GOTOOLCHAIN="local"
         GOCACHE="$compile_gocache"
-        GOINSECURE="$GOPROXY_ADDRESS"
+        GOINSECURE="$_MUT_GOPROXY_ADDRESS"
     )
     (
         cd "$ETCD_SOURCE_DIR" || exit 1
@@ -376,36 +369,6 @@ function tinker::compile_etcd() {
         env "${compile_env[@]}" make
     )   
 }
-# cloud.google.com/go v0.26.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMTw=
-# cloud.google.com/go v0.34.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMTw=
-# cloud.google.com/go v0.38.0/go.mod h1:990N+gfupTy94rShfmMCWGDn0LpTmnzTp2qbd1dvSRU=
-# cloud.google.com/go v0.44.1/go.mod h1:iSa0KzasP4Uvy3f1mN/7PiObzGgflwredwwASm/v6AU=
-# cloud.google.com/go v0.44.2/go.mod h1:60680Gw3Yr4ikxnPRS/oxxkBccT6SA1yMk63TGekxKY=
-# cloud.google.com/go v0.45.1/go.mod h1:RpBamKRgapWJb87xiFSdk4g1CME7QZg3uwTez+TSTjc=
-# cloud.google.com/go v0.46.3/go.mod h1:a6bKKbmY7er1mI7TEI4lsAkts/mkhTSZK8w33B4RAg0=
-# cloud.google.com/go/bigquery v1.0.1/go.mod h1:i/xbL2UlR5RvWAURpBYZTtm/cXjCha9lbfbpx4poX+o=
-# cloud.google.com/go/compute/metadata v0.6.0 h1:A6hENjEsCDtC1k8byVsgwvVcioamEHvZ4j01OwKxG9I=
-# cloud.google.com/go/compute/metadata v0.6.0/go.mod h1:FjyFAW1MW0C203CEOMDTu3Dk1FlqW3Rga40jzHL4hfg=
-# cloud.google.com/go/datastore v1.0.0/go.mod h1:LXYbyblFSglQ5pkeyhO+Qmw7ukd3C+pD7TKLgZqpHYE=
-# cloud.google.com/go/firestore v1.1.0/go.mod h1:ulACoGHTpvq5r8rxGJ4ddJZBZqakUQqClKRT5SZwBmk=
-# cloud.google.com/go/pubsub v1.0.1/go.mod h1:R0Gpsv3s54REJCy4fxDixWD93lHJMoZTyQ2kNxGRt3I=
-# cloud.google.com/go/storage v1.0.0/go.mod h1:IhtSnM/ZTZV8YYJWCY8RULGVqBDmpoyjwiyrjsg+URw=
-# dmitri.shuralyov.com/gpu/mtl v0.0.0-20190408044501-666a987793e9/go.mod h1:H6x//7gZCb22OMCxBHrMx7a5I7Hp++hsVxbQ4BYO7hU=
-# github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
-# github.com/BurntSushi/xgb v0.0.0-20160522181843-27f122750802/go.mod h1:IVnqGOEym/WlBOVXweHU+Q+/VP0lqqI8lqeDx9IjBqo=
-# github.com/OneOfOne/xxhash v1.2.2/go.mod h1:HSdplMjZKSmBqAxg5vPj2TmRDmfkzw+cTzAElWljhcU=
-# github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
-# github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
-# github.com/alecthomas/units v0.0.0-20151022065526-2efee857e7cf/go.mod h1:ybxpYRFXyAe+OPACYpWeL0wqObRcbAqCMya13uyzqw0=
-# github.com/alecthomas/units v0.0.0-20190717042225-c3de453c63f4/go.mod h1:ybxpYRFXyAe+OPACYpWeL0wqObRcbAqCMya13uyzqw0=
-# github.com/alecthomas/units v0.0.0-20190924025748-f65c72e2690d/go.mod h1:rBZYJk541a8SKzHPHnH3zbiI+7dagKZ0cgpgrD7Fyho=
-# github.com/armon/circbuf v0.0.0-20150827004946-bbbad097214e/go.mod h1:3U/XgcO3hCbHZ8TKRvWD2dDTCfh9M9ya+I9JpbB7O8o=
-# github.com/armon/go-metrics v0.0.0-20180917152333-f0300d1749da/go.mod h1:Q73ZrmVTwzkszR9V5SSuryQ31EELlFMUz1kKyl939pY=
-# github.com/armon/go-radix v0.0.0-20180808171621-7fddfc383310/go.mod h1:ufUuZ+zHj4x4TnLV4JWEpy2hxWSpsRywHrMgIH9cCH8=
-# github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=
-# github.com/beorn7/perks v1.0.0/go.mod h1:KWe93zE9D1o94FZ5RNwFwVgaQK1VOXiVxmqh+CedLV8=
-# github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
-# github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1
 
 function tinker::patch_go_sums() {
     # we need to patch go.sums in etcd source directory
@@ -433,77 +396,6 @@ function tinker::patch_go_sums() {
         done
     done
 }
-
-# func Hash1(files []string, open func(string) (io.ReadCloser, error)) (string, error) {
-# 	h := sha256.New()
-# 	files = append([]string(nil), files...)
-# 	slices.Sort(files)
-# 	for _, file := range files {
-# 		if strings.Contains(file, "\n") {
-# 			return "", errors.New("dirhash: filenames with newlines are not supported")
-# 		}
-# 		r, err := open(file)
-# 		if err != nil {
-# 			return "", err
-# 		}
-# 		hf := sha256.New()
-# 		_, err = io.Copy(hf, r)
-# 		r.Close()
-# 		if err != nil {
-# 			return "", err
-# 		}
-# 		fmt.Fprintf(h, "%x  %s\n", hf.Sum(nil), file)
-# 	}
-# 	return "h1:" + base64.StdEncoding.EncodeToString(h.Sum(nil)), nil
-# }
-
-
-
-# I wasn't knowing until yesterday but I spent sometime on this to find out how to calculate checksums for go modules.
-
-# Thanks to @JimB who helped a lot in the chat with go.mod file. I took inspiration from that & found how to calculate checksums for modules too.
-
-# I found the way it works is ::
-
-#     Calculate the sha256sum of each file content in the module directory
-#     format the above calculated sha2sum followed by two spaces, filename and the new line (fmt.Fprintf(h, "%x  %s\n", hf.Sum(nil), file). It's taken from here
-#     Now calculate the sha256sum for all the files together
-#     Convert above hex output into binary mode with xxd (on *unix systems, if you do programmatically, base64 could be encoded directly from byte array)
-#     Encode it with base64
-#     Compare the output with checksum in go.sum file
-
-# For go.mod file it's relatively easy to calculate with below bash command ::
-
-# harsha$ sha256sum $(find go.mod -type f | sort) | sha256sum | xxd -r -p | base64
-# oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=
-
-# This matches the checksum defined in go.sum file using golang.org/x/sys module v0.12.0 version.
-
-# Only thing one needs to be aware is the path of the go.mod shouldn't be passed as it can also influence the sha256sum calculation in 2nd iteration.
-
-# For module directory verification, the process is almost same except the file name as go verifies it bit differently compared to go.mod. From here, to calculate the hash of directory followed by prefix of the module path like mod.Path+"@"+mod.Version which translates to golang.org/x/sys@v0.12.0 for sys module.
-
-#  harsha $ sha256sum $(find /Users/hmusanalli/go/pkg/mod/golang.org/x/sys@v0.12.0 -type f | sort ) | sed 's#/Users/hmusanalli/go/pkg/mod/##' | sha256sum | xxd -r -p | base64       
-#  CM0HF96J0hcLAwsHPJZjfdNzs0gftsLfgKt57wWHJ0o=
-
-# The sed here trims filepath from absolute path /Users/hmusanalli/go/pkg/mod/golang.org/x/sys@v0.12.0 to golang.org/x/sys@v0.12.0 (mod path)
-
-# I could verify the same with golang too by targeting HashDir function here
-
-# func TestHashDir2(t *testing.T) {
-#   out, err := HashDir("/Users/hmusanalli/go/pkg/mod/golang.org/x/sys@v0.12.0", "golang.org/x/sys@v0.12.0", Hash1)
-#   if err != nil {
-#     t.Fatalf("HashDir: %v", err)
-#   }
-
-#   want := "h1:CM0HF96J0hcLAwsHPJZjfdNzs0gftsLfgKt57wWHJ0o="
-#   if out != want {
-#     t.Errorf("HashDir(...) = %s, want %s", out, want)
-#   }
-# }
-
-# Go Documentation here is very clear except on how to find the prefix to calculate HashDir
-
 
 function tinker::go_sum_hash() {
     local path=$1
@@ -547,13 +439,13 @@ function tinker::main() {
     echo "Using working directory: $WORKDIR"
 
     tinker::setup_modcache
-    GOPROXY_ADDRESS="localhost:$(tinker::find_free_port)"
-    info "Using GOPROXY address: $GOPROXY_ADDRESS"
+    _MUT_GOPROXY_ADDRESS="localhost:$(tinker::find_free_port)"
+    info "Using GOPROXY address: $_MUT_GOPROXY_ADDRESS"
     tinker::launch_goproxy_server
     tinker::patch_go_sums
     tinker::compile_etcd
 
     trap 'tinker::cleanup' EXIT
-}
+
 
 tinker::main "$@"
