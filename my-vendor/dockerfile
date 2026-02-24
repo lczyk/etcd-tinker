@@ -1,0 +1,18 @@
+# To run the container with no network:
+#     docker build -f dockerfile -t etcd-vendored-build . && docker run -it --rm --network none etcd-vendored-build
+
+FROM ubuntu:24.04
+
+# install go 1.23.11
+COPY --from=golang:1.23.11 /usr/local/go/ /usr/local/go/
+ENV PATH="/usr/local/go/bin:${PATH}"
+
+# install common apt deps
+RUN apt-get update && \
+    apt-get install -y ca-certificates make git && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
+
+COPY ./work /work
+
